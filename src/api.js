@@ -185,9 +185,22 @@ async function ensureInviteCode(db, user) {
     const code = randomInviteCode();
     const dup = await db.prepare('SELECT id FROM users WHERE invite_code = ?').bind(code).first();
     if (dup) continue;
-    await db.prepare('UPDATE users SET invite_code = ? WHERE id = ?').bind(code, user.id).run();
-    user.invite_code = code;
-    return code;
+    // 原子占位：只在本用户还没有码时才写。旧写法无条件 UPDATE，同一用户
+    // 并发请求会各生成一个码互相覆盖，用户看到的码与库里对不上。占位失败
+    // （changes=0）说明已被并发请求抢先写入，回读库里的码返回，两边一致。
+    const res = await db
+      .prepare("UPDATE users SET invite_code = ? WHERE id = ? AND (invite_code IS NULL OR invite_code = '')")
+      .bind(code, user.id)
+      .run();
+    if (res.meta && res.meta.changes === 1) {
+      user.invite_code = code;
+      return code;
+    }
+    const row = await db.prepare('SELECT invite_code FROM users WHERE id = ?').bind(user.id).first();
+    if (row && row.invite_code) {
+      user.invite_code = row.invite_code;
+      return row.invite_code;
+    }
   }
   return '';
 }
