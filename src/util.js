@@ -27,14 +27,15 @@ export function truncateBody(s, isHtml = false) {
 }
 
 export function htmlToText(html) {
+  const entities = { nbsp: ' ', amp: '&', lt: '<', gt: '>' };
   return String(html || '')
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<\/p>/gi, '\n\n')
     .replace(/<[^>]+>/g, '')
-    .replace(/&nbsp;/g, ' ')
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
+    // 实体解码必须单次遍历：链式 replace 先解 &amp; 会让正文里的 &amp;lt;
+    // 被二次解码成 <（字面量失真）。单条正则从左到右只扫一遍，替换结果
+    // 不再被重扫，&amp;lt; 只解到 &lt; 为止。
+    .replace(/&(nbsp|amp|lt|gt);/g, (m, name) => entities[name])
     .trim();
 }
 
