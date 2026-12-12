@@ -1,0 +1,50 @@
+name: watchdog 探活保活
+# 全自动巡检（不依赖 AI/人工）：每 6 小时探活健康端点+首页+WebSocket 推送通道，
+# 重试 3 次仍失败自动开 issue 留痕（同标题已有 open issue 不重复开）。
+# 需要仓库变量 SITE_URL（如 https://你的邮箱站域名）；没配则跳过探活只留日志。
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+  issues: write
+concurrency:
+  group: watchdog-ym-mail
+  cancel-in-progress: false
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 探活（重试3次）
+        id: probe
+        env:
+          SITE_URL: ${{ vars.SITE_URL }}
+        run: |
+          if [ -z "$SITE_URL" ]; then echo "未配置 SITE_URL，跳过探活"; echo "result=skip" >> "$GITHUB_OUTPUT"; exit 0; fi
+          BASE="${SITE_URL%/}"
+          ok=0
+          for i in 1 2 3; do
+            H=$(curl -s -m 20 "$BASE/api/health" || true)
+            echo "try$i health: $H"
+            CODE=$(curl -s -o /dev/null -w '%{http_code}' -m 20 "$BASE/" || echo 000)
+            echo "try$i home http: $CODE"
+            if echo "$H" | grep -q '"ok":true' && [ "$CODE" = "200" ]; then ok=1; break; fi
+            sleep 20
+          done
+          # WebSocket 推送通道握手（101 才算通；没绑 DO 的部署回 501 只警告不判死）
+          WS=$(curl -s -o /dev/null -w '%{http_code}' -m 15 -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' "$BASE/api/ws" || echo 000)
+          echo "ws handshake http: $WS"
+          if [ "$ok" = "1" ]; then echo "result=ok" >> "$GITHUB_OUTPUT"; else echo "result=fail" >> "$GITHUB_OUTPUT"; fi
+          echo "ws=$WS" >> "$GITHUB_OUTPUT"
+      - name: 失败自动开 issue 留痕
+        if: steps.probe.outputs.result == 'fail'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TITLE="[watchdog] ym-mail 探活失败"
+          EXIST=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "$TITLE in:title" --json number --jq 'length')
+          if [ "$EXIST" = "0" ]; then
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body "定时探活重试 3 次仍失败（/api/health 或首页异常）。运行记录：$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID 。站点旧版本不会被自动替换；请检查 Cloudflare 部署与 D1 状态，恢复后关闭本 issue。"
+          else echo "已有 open issue，不重复开"; fi
+          exit 1

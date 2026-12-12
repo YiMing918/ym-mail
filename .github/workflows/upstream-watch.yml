@@ -1,0 +1,51 @@
+name: upstream-watch 上游新版感知
+# 每周查依赖大版本：小版本由 auto-upgrade 自动升+测+部署；
+# 大版本（可能破坏兼容）不自动升，自动开 issue 留痕，绝不静默过期。
+on:
+  schedule:
+    - cron: '43 21 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: read
+  issues: write
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+      - name: 比对依赖大版本
+        id: cmp
+        run: |
+          node -e '
+          const {execSync}=require("child_process");
+          const pkg=require("./package.json");
+          const deps={...pkg.dependencies,...pkg.devDependencies};
+          let out=[];
+          for(const [name,range] of Object.entries(deps)){
+            try{
+              const latest=execSync(`npm view ${name} version`,{encoding:"utf8"}).trim();
+              const cur=String(range).replace(/[^0-9.]/g,"");
+              if(Number(latest.split(".")[0])>Number(cur.split(".")[0])) out.push(`${name}: 当前 ${range}，上游已出大版本 ${latest}`);
+              else console.log(name,range,"latest",latest,"ok");
+            }catch(e){ console.log(name,"查询失败，跳过"); }
+          }
+          require("fs").appendFileSync(process.env.GITHUB_OUTPUT,"majors<<EOF\n"+out.join("\n")+"\nEOF\n");
+          '
+      - name: 有大版本自动开 issue
+        if: steps.cmp.outputs.majors != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MAJORS: ${{ steps.cmp.outputs.majors }}
+        run: |
+          TITLE="[upstream] ym-mail 依赖有大版本待评估"
+          EXIST=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "$TITLE in:title" --json number --jq 'length')
+          if [ "$EXIST" = "0" ]; then
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body "上游大版本（不自动升，防破坏兼容）：
+
+          $MAJORS
+
+          小版本已由 auto-upgrade 每周自动升级+测试+部署；大版本请人工评估后手动升，升完关闭本 issue。"
+          else echo "已有 open issue，不重复开"; fi
