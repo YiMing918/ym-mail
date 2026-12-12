@@ -6,6 +6,8 @@ import PostalMime from 'postal-mime';
 import { extractOtpFromMail } from './otp.js';
 import { sanitizeHtml } from './sanitize.js';
 import { handleApi } from './api.js';
+import { MailPush, notifyNewMail } from './push.js';
+export { MailPush };
 import { handleAdminApi } from './admin.js';
 import { loadConfig } from './config.js';
 import { err, truncateBody, htmlToText, domOf, matchesBlacklist } from './util.js';
@@ -71,6 +73,12 @@ export default {
     if (url.pathname === '/admin' || url.pathname === '/admin/') {
       // 后台页在 public/admin/index.html；经 ASSETS 取带斜杠的路径，避免 .html 跳转来回绕
       return withSecurityHeaders(await env.ASSETS.fetch(new Request(new URL('/admin/', url.origin), request)));
+    }
+    if (url.pathname === '/api/ws') {
+      // 新邮件推送通道：只广播信号不带内容（见 src/push.js）；没绑 DO 回 501，前端回落轮询
+      if (!env.MAIL_PUSH) return err(501, '推送未启用');
+      const stub = env.MAIL_PUSH.get(env.MAIL_PUSH.idFromName('global'));
+      return stub.fetch(request);
     }
     if (url.pathname.startsWith('/api/admin/')) {
       return withSecurityHeaders(await guardWrites(request, url, () => handleAdminApi(request, env, url)));
@@ -254,6 +262,7 @@ export default {
     }
     const mail = { to_addr: toAddr, from_addr: fromAddr, from_name: fromName, subject, otp, received_at: receivedAt };
     ctx.waitUntil(pushTelegram(env, cfg, mail, owner));
+    ctx.waitUntil(notifyNewMail(env)); // WebSocket 广播「有新信」（无内容，失败静默）
     // 备份转发：抄送一份到归属者注册邮箱（该地址需先在 Email Routing 里验证为目标地址；
     // 失败只记日志，绝不影响入库）
     // 审计 M5 低风险收口：注册邮箱没验过的账号（邀请码注册、email_verified=0）

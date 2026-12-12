@@ -9,6 +9,7 @@ import {
   USER_COOKIE, sessionCookie, clearCookie, randomAddressPrefix,
 } from './auth.js';
 import { loadConfig, policyForClient } from './config.js';
+import { extractAuthLinks } from './otp.js';
 import { sendViaResend, systemFrom, SendError } from './send.js';
 import {
   json, err, readJson, clientIp, domOf, prefixOf,
@@ -77,6 +78,8 @@ function mailSummary(r) {
     subj: r.subject,
     snip: String(r.snip || '').replace(/\s*\n\s*/g, ' ').slice(0, 90),
     otp: r.otp,
+    // 认证链接首条（本地正则现算，老邮件也受益；只算正文前 1500 字控体积）
+    link: extractAuthLinks(r.subject, r.linksrc || '', '')[0] || null,
     read: !!r.is_read,
     star: !!r.is_starred,
     att: attN,
@@ -84,7 +87,7 @@ function mailSummary(r) {
   };
 }
 const SUMMARY_COLS =
-  'm.id, m.to_addr, m.from_addr, m.from_name, m.subject, m.otp, m.is_read, m.is_starred, m.attachments, m.received_at, substr(m.text_body, 1, 120) AS snip';
+  'm.id, m.to_addr, m.from_addr, m.from_name, m.subject, m.otp, m.is_read, m.is_starred, m.attachments, m.received_at, substr(m.text_body, 1, 120) AS snip, substr(m.text_body, 1, 1500) AS linksrc';
 
 async function listMails(env, viewer, { scope = 'all', filter = 'all', q = '', view = 'inbox', limit = PAGE_SIZE, offset = 0 }) {
   const vis = visFrag(viewer);
@@ -568,6 +571,7 @@ export async function handleApi(request, env, url) {
       mail: {
         id: row.id, from: row.from_name || row.from_addr, fromAddr: row.from_addr, to: row.to_addr,
         subj: row.subject, text: row.text_body, html: row.html_body, otp: row.otp,
+        links: extractAuthLinks(row.subject, row.text_body, row.html_body),
         read: !!row.is_read, star: !!row.is_starred, atts, t: row.received_at,
       },
     });

@@ -1,5 +1,5 @@
 /* 佲的邮箱 · 正式版前端（调真实 API）
-   省额度：首屏只打 /api/bootstrap；30 秒轮询只打 /api/check 问有没有新信；
+   省额度：首屏只打 /api/bootstrap；新信靠 WebSocket 推送信号，30 秒轮询只打 /api/check 兜底；
    列表只拉摘要，正文点开才拉详情。 */
 'use strict';
 
@@ -181,6 +181,7 @@ function mailRow(m){
     + '<span class="snip">'+esc(m.snip)+'</span>'
     + '<span class="meta"><span class="toaddr">'+esc(m.to)+'</span>'
     + (m.otp ? '<span class="otpchip">🔑 '+esc(m.otp)+'</span>' : '')
+    + (m.link ? '<span class="otpchip linkchip">🔗 认证链接</span>' : '')
     + (m.att ? '<span class="toaddr">📎 '+m.att+'</span>' : '')
     + '<span class="star'+(m.star?' on':'')+'" style="margin-left:auto">'+(m.star?'★':'☆')+'</span></span></span></button>';
 }
@@ -209,7 +210,9 @@ function renderList(){
 function codeCard(m){
   return '<div class="codecard"><div class="src"><span class="avatar" style="width:30px;height:30px;border-radius:9px;font-size:13px;background:'+colorOf(m.from)+'">'+esc(initialOf(m.from))+'</span><b style="color:var(--ink)">'+esc(m.from)+'</b><span>· '+esc(m.to)+'</span></div>'
     + '<div class="code">'+esc(m.otp)+'</div>'
-    + '<div class="foot"><span>'+ago(m.t)+'收到</span><button class="copy" data-copy="'+esc(m.otp)+'">复制</button></div></div>';
+    + '<div class="foot"><span>'+ago(m.t)+'收到</span>'
+    + (m.link ? '<button class="copy" data-copylink="'+esc(m.link)+'">复制认证链接</button>' : '')
+    + '<button class="copy" data-copy="'+esc(m.otp)+'">复制</button></div></div>';
 }
 function renderCodes(){
   var codes = CODES.filter(function(m){ return curAddr==='all' || m.to===curAddr; });
@@ -357,8 +360,12 @@ async function refreshPin(){
   } catch(e) { /* 静默 */ }
   renderList(); renderCodes();
 }
-/* 30 秒轻量轮询：只问有没有新信，有才刷新 */
-setInterval(async function(){
+/* 新信提醒（v1.0.22）：优先 WebSocket 推送（服务端只广播「有新信」信号、
+   不带内容，收到再走 /api/check 确认并刷新）；推送连不上（旧部署没绑 DO、
+   网络拦截等）自动回落原来的 30 秒轻量轮询。切回前台/窗口聚焦时立刻查一次，
+   不用等下一轮。 */
+var pushWs = null, pushRetry = 0, pushTimer = null;
+async function checkNewMail(){
   if(!S || document.hidden) return;
   if(!$('frontView') || $('frontView').classList.contains('hidden')) return;
   try {
@@ -368,7 +375,30 @@ setInterval(async function(){
       softRefresh();
     }
   } catch(e) { /* 网络抖动下轮再试 */ }
-}, 30000);
+}
+function connectPush(){
+  if(pushWs && (pushWs.readyState === 0 || pushWs.readyState === 1)) return;
+  try {
+    var proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
+    pushWs = new WebSocket(proto + location.host + '/api/ws');
+  } catch(e) { pushWs = null; return; }
+  pushWs.onopen = function(){ pushRetry = 0; };
+  pushWs.onmessage = function(ev){
+    if(ev.data && String(ev.data).indexOf('"mail"') > -1) checkNewMail();
+  };
+  pushWs.onclose = function(){
+    pushWs = null;
+    // 指数退避重连（5s 起、上限 60s）；期间 30 秒轮询照常兜底
+    var wait = Math.min(60000, 5000 * Math.pow(2, pushRetry++));
+    clearTimeout(pushTimer);
+    pushTimer = setTimeout(connectPush, wait);
+  };
+  pushWs.onerror = function(){ try { pushWs.close(); } catch(e) {} };
+}
+connectPush();
+setInterval(checkNewMail, 30000);
+document.addEventListener('visibilitychange', function(){ if(!document.hidden){ checkNewMail(); connectPush(); } });
+window.addEventListener('focus', checkNewMail);
 
 /* ── 详情 ── */
 function armDelete(btn, label){
@@ -387,6 +417,11 @@ async function openDetail(id){
     + '<h2>'+esc(m.subj || '（无主题）')+'</h2>'
     + '<div class="meta">发件人：'+esc(m.from)+' &lt;'+esc(m.fromAddr)+'&gt;<br>收件人：'+esc(m.to)+'<br>时间：'+new Date(m.t).toLocaleString('zh-CN')+'</div>'
     + (m.otp ? '<div class="otpBig"><span class="c">'+esc(m.otp)+'</span><button data-copy="'+esc(m.otp)+'">一键复制</button></div>' : '')
+    + ((m.links && m.links.length) ? m.links.map(function(u){
+        return '<div class="linkBig"><span class="lu">🔗 '+esc(u)+'</span>'
+          + '<button data-copylink="'+esc(u)+'">复制</button>'
+          + '<a href="'+esc(u)+'" target="_blank" rel="noopener noreferrer">打开</a></div>';
+      }).join('') : '')
     + (m.html ? '<div id="dHtmlBox"></div>' : '<div class="text">'+esc(m.text)+'</div>')
     + m.atts.map(function(a, i){
         return '<div class="attrow">📎 '+esc(a.filename)+'（'+Math.max(1, Math.round(a.size/1024))+' KB）'
@@ -424,8 +459,12 @@ async function openDetail(id){
       closeDetail(); softRefresh(); toast('这封邮件已删除');
     } catch(e){ toast(e.message); }
   });
-  var cb = $('detailView').querySelector('[data-copy]');
-  if(cb) cb.addEventListener('click', function(){ copy(m.otp); });
+  $('detailView').querySelectorAll('[data-copy]').forEach(function(b){
+    b.addEventListener('click', function(){ copy(b.getAttribute('data-copy')); });
+  });
+  $('detailView').querySelectorAll('[data-copylink]').forEach(function(b){
+    b.addEventListener('click', function(){ copy(b.getAttribute('data-copylink')); });
+  });
   $('detailView').querySelectorAll('[data-att]').forEach(function(ab){
     ab.addEventListener('click', function(){
       window.open('/api/mails/'+id+'/att/'+ab.getAttribute('data-att'), '_blank');
@@ -733,7 +772,7 @@ $('mailList').addEventListener('click', function(e){
   if(el) openDetail(Number(el.getAttribute('data-open')));
 });
 $('codeList').addEventListener('click', function(e){
-  var c = e.target.getAttribute && e.target.getAttribute('data-copy');
+  var c = e.target.getAttribute && (e.target.getAttribute('data-copy') || e.target.getAttribute('data-copylink'));
   if(c) copy(c);
 });
 document.querySelectorAll('#tabbar button').forEach(function(b){

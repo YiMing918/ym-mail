@@ -85,6 +85,10 @@
   .otpBig{background:rgba(255,209,102,.1);border:1.5px dashed rgba(255,209,102,.5);border-radius:16px;padding:14px 16px;display:flex;align-items:center;margin-bottom:14px}
   .otpBig .c{font-size:29px;font-weight:900;letter-spacing:4px;color:var(--code)}
   .otpBig button{margin-left:auto;background:var(--code);color:#231a00;border:none;font-weight:800;border-radius:10px;padding:10px 16px}
+  .linkchip{background:rgba(76,195,138,.13);border-color:rgba(76,195,138,.45);color:#7ddba8}
+  .linkBig{background:rgba(76,195,138,.08);border:1.5px dashed rgba(76,195,138,.5);border-radius:16px;padding:14px 16px;display:flex;align-items:center;gap:8px;margin-bottom:14px}
+  .linkBig .lu{flex:1;min-width:0;font-size:13px;color:#7ddba8;word-break:break-all}
+  .linkBig button,.linkBig a{flex:none;background:var(--ok);color:#06281a;border:none;font-weight:800;border-radius:10px;padding:10px 14px;text-decoration:none;font-size:13.5px}
   #detailView .text{font-size:14.5px;line-height:1.85;white-space:pre-wrap;word-break:break-word}
   .attrow{margin-top:14px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px;font-size:13.5px;display:flex;gap:8px;align-items:center}
   .attrow button{margin-left:auto;background:var(--panel2);border:1px solid var(--line);color:var(--accent2);border-radius:8px;padding:6px 12px}

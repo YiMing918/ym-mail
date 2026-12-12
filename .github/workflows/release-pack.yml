@@ -59,6 +59,7 @@ jobs:
           src/send.js
           src/sanitize.js
           src/otp.js
+          src/push.js
           src/index.js
           src/config.js
           src/auth.js

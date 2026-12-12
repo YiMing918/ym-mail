@@ -41,3 +41,15 @@ database_id = "00000000-0000-0000-0000-000000000000"
 # ADMIN_PASSWORD_HASH 管理员密码的 PBKDF2 哈希，用 npm run hash -- '密码' 生成
 # RESEND_API_KEY      发信通道（注册验证码 + 用户发信）；不设则发信类功能返回明确报错
 # TG_BOT_TOKEN        （可选）Telegram Bot Token，开了才有 TG 推送
+
+# ---- 新邮件 WebSocket 推送（v1.0.22）：一个全局 Durable Object 只广播
+# 「有新信」信号、不带邮件内容，前端收到再走接口拉列表；SQLite 存储类
+# 免费档可用，休眠 API 空闲不占 CPU。不想用推送可整段删掉，代码会自动
+# 回落 30 秒轮询，收信/列表功能不受影响。----
+[[durable_objects.bindings]]
+name = "MAIL_PUSH"
+class_name = "MailPush"
+
+[[migrations]]
+tag = "v1-mail-push"
+new_sqlite_classes = ["MailPush"]
