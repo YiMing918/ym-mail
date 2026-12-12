@@ -209,10 +209,10 @@ function renderList(){
 }
 function codeCard(m){
   return '<div class="codecard"><div class="src"><span class="avatar" style="width:30px;height:30px;border-radius:9px;font-size:13px;background:'+colorOf(m.from)+'">'+esc(initialOf(m.from))+'</span><b style="color:var(--ink)">'+esc(m.from)+'</b><span>· '+esc(m.to)+'</span></div>'
-    + '<div class="code">'+esc(m.otp)+'</div>'
+    + (m.otp ? '<div class="code">'+esc(m.otp)+'</div>' : '<div class="code" style="font-size:20px;letter-spacing:1px">🔗 认证链接</div>')
     + '<div class="foot"><span>'+ago(m.t)+'收到</span>'
     + (m.link ? '<button class="copy" data-copylink="'+esc(m.link)+'">复制认证链接</button>' : '')
-    + '<button class="copy" data-copy="'+esc(m.otp)+'">复制</button></div></div>';
+    + (m.otp ? '<button class="copy" data-copy="'+esc(m.otp)+'">复制</button>' : '') + '</div></div>';
 }
 function renderCodes(){
   var codes = CODES.filter(function(m){ return curAddr==='all' || m.to===curAddr; });

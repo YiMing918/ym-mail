@@ -138,15 +138,17 @@ async function visibleUnread(env, viewer, scope = 'all') {
 async function listCodes(env, viewer, scope = 'all', limit = 50) {
   const vis = visFrag(viewer);
   const binds = [...vis.binds];
-  let sql = `SELECT ${SUMMARY_COLS} FROM mails m WHERE ${vis.sql} AND m.folder = 'inbox' AND m.otp IS NOT NULL`;
+  // 验证码页也收「只有认证链接、没有码」的信（v1.0.23）：SQL 先粗筛带链接的，
+  // 再用本地正则精筛，真有认证链接才进列表
+  let sql = `SELECT ${SUMMARY_COLS} FROM mails m WHERE ${vis.sql} AND m.folder = 'inbox' AND (m.otp IS NOT NULL OR m.text_body LIKE '%http%')`;
   if (scope && scope !== 'all') {
     sql += ' AND m.to_addr = ?';
     binds.push(scope);
   }
   sql += ' ORDER BY m.received_at DESC LIMIT ?';
-  binds.push(limit);
+  binds.push(limit * 2);
   const { results } = await env.DB.prepare(sql).bind(...binds).all();
-  return (results || []).map(mailSummary);
+  return (results || []).map(mailSummary).filter((m) => m.otp || m.link).slice(0, limit);
 }
 
 // ---------- 地址列表（带每地址计数） ----------
@@ -427,6 +429,13 @@ export async function handleApi(request, env, url) {
       unread: agg.unread,
       latest: agg.latest,
     });
+  }
+
+  // ── 健康检查（探活专用，不带任何用户数据） ──
+  if (path === '/api/health' && method === 'GET') {
+    let dbOk = false;
+    try { dbOk = !!(await db.prepare('SELECT 1 AS ok').first()); } catch { /* 库挂了如实报 */ }
+    return json({ ok: dbOk, version: '1.0.23', push: !!env.MAIL_PUSH, db: dbOk });
   }
 
   // ── 轻量新信检查（轮询专用，一条聚合 SQL） ──
