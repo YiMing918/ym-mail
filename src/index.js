@@ -138,13 +138,18 @@ export default {
     const attStore = [];
     const droppedNotes = [];
     (parsed.attachments || []).forEach((a, i) => {
-      const size = a.content?.length ?? 0;
+      // postal-mime 的 attachment content 是 ArrayBuffer（2.x/4.x 实测皆然），
+      // 不是 Uint8Array：直接用 .length/.subarray 会把附件静默当 0 字节丢掉。
+      const raw = a.content;
+      const bytes = raw instanceof ArrayBuffer ? new Uint8Array(raw)
+        : (ArrayBuffer.isView(raw) ? new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength) : null);
+      const size = bytes?.length ?? 0;
       let stored = false;
-      if (a.content && size > 0 && size <= ATT_ONE_MAX && size <= attBudget) {
+      if (bytes && size > 0 && size <= ATT_ONE_MAX && size <= attBudget) {
         let bin = '';
         const chunk = 0x8000;
-        for (let s = 0; s < a.content.length; s += chunk) {
-          bin += String.fromCharCode.apply(null, a.content.subarray(s, s + chunk));
+        for (let s = 0; s < bytes.length; s += chunk) {
+          bin += String.fromCharCode.apply(null, bytes.subarray(s, s + chunk));
         }
         attStore.push({
           idx: i,
