@@ -15,6 +15,7 @@ concurrency:
 jobs:
   probe:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: 探活（重试3次）
         id: probe
