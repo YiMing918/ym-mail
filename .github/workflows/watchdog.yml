@@ -48,3 +48,11 @@ jobs:
             gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body "定时探活重试 3 次仍失败（/api/health 或首页异常）。运行记录：$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID 。站点旧版本不会被自动替换；请检查 Cloudflare 部署与 D1 状态，恢复后关闭本 issue。"
           else echo "已有 open issue，不重复开"; fi
           exit 1
+
+      - name: 恢复自动关 issue（本轮成功）
+        if: steps.probe.outputs.result == 'ok'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          num=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "[watchdog] ym-mail 探活失败 in:title" --json number --jq '.[0].number // empty' || true)
+          if [ -n "$num" ]; then gh issue close "$num" --repo "$GITHUB_REPOSITORY" --comment "本轮已恢复成功，自动关闭。运行记录：$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"; fi
