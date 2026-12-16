@@ -435,7 +435,7 @@ export async function handleApi(request, env, url) {
   if (path === '/api/health' && method === 'GET') {
     let dbOk = false;
     try { dbOk = !!(await db.prepare('SELECT 1 AS ok').first()); } catch { /* 库挂了如实报 */ }
-    return json({ ok: dbOk, version: '1.0.23', push: !!env.MAIL_PUSH, db: dbOk });
+    return json({ ok: dbOk, version: '1.0.24', push: !!env.MAIL_PUSH, db: dbOk });
   }
 
   // ── 轻量新信检查（轮询专用，一条聚合 SQL） ──
